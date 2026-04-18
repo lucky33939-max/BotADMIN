@@ -44,6 +44,7 @@ env["PORT"] = "$NEW_PORT"
 env["BOT_BASE_URL"] = "https://bmt66666.top"
 env["WEB_BASE_URL"] = "https://bmt66666.top"
 env["TELEGRAM_SECRET_TOKEN"] = "$NEW_SECRET"
+env["WEBHOOK_PATH"] = "/webhook/$NEW_WEBHOOK_KEY"
 
 ordered = []
 seen = set()
@@ -75,7 +76,8 @@ s = p.read_text(encoding="utf-8")
 if 'WEBHOOK_PATH = os.getenv("WEBHOOK_PATH", "/webhook").strip()' not in s:
     s = s.replace(
         'TELEGRAM_SECRET_TOKEN = os.getenv("TELEGRAM_SECRET_TOKEN", "").strip()\n',
-        'TELEGRAM_SECRET_TOKEN = os.getenv("TELEGRAM_SECRET_TOKEN", "").strip()\nWEBHOOK_PATH = os.getenv("WEBHOOK_PATH", "/webhook").strip()\n'
+        'TELEGRAM_SECRET_TOKEN = os.getenv("TELEGRAM_SECRET_TOKEN", "").strip()\nWEBHOOK_PATH = os.getenv("WEBHOOK_PATH", "/webhook").strip()\n',
+        1
     )
 
 s = s.replace(
@@ -92,8 +94,6 @@ p.write_text(s, encoding="utf-8")
 print("patched webhook path")
 PY
 
-echo "WEBHOOK_PATH=/webhook/${NEW_WEBHOOK_KEY}" >> .env
-
 echo "===== COMPILE ====="
 source .venv/bin/activate
 python -m py_compile app.py || exit 1
@@ -104,8 +104,8 @@ nohup .venv/bin/python -m uvicorn app:app --host 0.0.0.0 --port "${NEW_PORT}" > 
 sleep 3
 tail -n 60 uvicorn.log
 
-echo "===== ADD NGINX LOCATION ====="
-cat > /etc/nginx/conf.d/bot2-webhook.conf <<NGINX
+echo "===== CREATE NGINX SNIPPET ====="
+cat > /etc/nginx/snippets/bot2-webhook-${NEW_WEBHOOK_KEY}.conf <<NGINX
 location = /webhook/${NEW_WEBHOOK_KEY} {
     proxy_pass http://127.0.0.1:${NEW_PORT}/webhook/${NEW_WEBHOOK_KEY};
     proxy_http_version 1.1;
@@ -116,17 +116,8 @@ location = /webhook/${NEW_WEBHOOK_KEY} {
 }
 NGINX
 
-nginx -t && systemctl reload nginx
-
-echo "===== SET WEBHOOK ====="
-curl -s "https://api.telegram.org/bot${NEW_BOT_TOKEN}/deleteWebhook?drop_pending_updates=true"
-echo
-curl -s -X POST "https://api.telegram.org/bot${NEW_BOT_TOKEN}/setWebhook" \
-  -d "url=https://bmt66666.top/webhook/${NEW_WEBHOOK_KEY}" \
-  -d "secret_token=${NEW_SECRET}"
-echo
-curl -s "https://api.telegram.org/bot${NEW_BOT_TOKEN}/getWebhookInfo"
-echo
+echo "===== SNIPPET CREATED ====="
+cat /etc/nginx/snippets/bot2-webhook-${NEW_WEBHOOK_KEY}.conf
 
 echo "===== LOCAL TEST ====="
 curl -i -X POST http://127.0.0.1:${NEW_PORT}/webhook/${NEW_WEBHOOK_KEY} \
@@ -134,3 +125,10 @@ curl -i -X POST http://127.0.0.1:${NEW_PORT}/webhook/${NEW_WEBHOOK_KEY} \
   -H "X-Telegram-Bot-Api-Secret-Token: ${NEW_SECRET}" \
   -d '{"update_id":1,"message":{"message_id":1,"date":1710000000,"chat":{"id":8310432883,"type":"private"},"text":"/start","from":{"id":8310432883,"is_bot":false,"first_name":"owner"}}}'
 echo
+
+echo "===== DONE STEP 1 ====="
+echo "Bot2 dir: $NEW_DIR"
+echo "Webhook path: /webhook/${NEW_WEBHOOK_KEY}"
+echo "Port: $NEW_PORT"
+echo
+echo "NEXT: chen snippet vao nginx server block cua bmt66666.top"
